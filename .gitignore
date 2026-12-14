@@ -19,3 +19,6 @@ coverage/
 # Temp
 *.tmp
 *.temp
+
+# Agent
+.workbuddy/

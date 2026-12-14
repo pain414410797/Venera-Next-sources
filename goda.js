@@ -170,15 +170,42 @@ class Goda extends ComicSource {
       const link = item.querySelector("a");
       const titleEl = item.querySelector("h3");
       const img = item.querySelector("img");
-      if (link && titleEl && img && link.attributes["href"] && img.attributes["src"]) {
-        result.push(new Comic({
-          id: link.attributes["href"],
-          title: titleEl.text,
-          cover: img.attributes["src"]
-        }));
-      }
+      if (!link || !titleEl || !img) continue;
+      const href = link.attributes["href"];
+      const cover = img.attributes["src"] || img.attributes["data-src"] || img.attributes["data-original"];
+      if (!href || !cover) continue;
+      result.push(new Comic({
+        id: href,
+        title: titleEl.text,
+        cover: cover
+      }));
     }
     return result;
+  }
+
+  /**
+   * 解析列表页最大页数。
+   * 站点分页按钮 class 为 "text-small"，序列形如 1,2,3,4,5,...,100。
+   * 不能只取最后一个（可能是 "..." 或 "下一页" 等非数字），
+   * 因此取所有按钮中的最大数字，并从 /page/N 链接兜底。
+   */
+  parseMaxPage(html, doc) {
+    let max = 1;
+    try {
+      const buttons = doc.querySelectorAll("button.text-small");
+      for (let b of buttons) {
+        const n = parseInt((b.text || "").replace(/\s/g, ""));
+        if (!Number.isNaN(n) && n > max) max = n;
+      }
+    } catch (e) { }
+    // 兜底：从原始 HTML 的 /page/N 链接中取最大页码
+    const re = /\/page\/(\d+)/g;
+    let m;
+    while ((m = re.exec(html)) !== null) {
+      const n = parseInt(m[1]);
+      if (!Number.isNaN(n) && n > max) max = n;
+    }
+    return max;
   }
 
   // 发现页列表
@@ -332,12 +359,7 @@ class Goda extends ComicSource {
         throw `Invalid status code: ${res.status}`;
       }
       const document = new HtmlDocument(res.body);
-      let maxPage = null;
-      try {
-        maxPage = parseInt(document.querySelectorAll("button.text-small").pop().text.replaceAll("\n", "").replaceAll(" ", ""));
-      } catch(_) {
-        maxPage = 1;
-      }
+      const maxPage = this.parseMaxPage(res.body, document);
       return {
         comics: this.parseComics(document),
         maxPage: maxPage
@@ -348,17 +370,12 @@ class Goda extends ComicSource {
   /// 搜索相关
   search = {
     load: async (keyword, options, page) => {
-      const res = await Network.get(`${this.baseUrl}/s/${keyword}?page=${page}`, this.headers);
+      const res = await Network.get(`${this.baseUrl}/s/${encodeURIComponent(keyword)}?page=${page}`, this.headers);
       if (res.status !== 200) {
         throw `Invalid status code: ${res.status}`;
       }
       const document = new HtmlDocument(res.body);
-      let maxPage = null;
-      try {
-        maxPage = parseInt(document.querySelectorAll("button.text-small").pop().text.replaceAll("\n", "").replaceAll(" ", ""));
-      } catch(_) {
-        maxPage = 1;
-      }
+      const maxPage = this.parseMaxPage(res.body, document);
       return {
         comics: this.parseComics(document),
         maxPage: maxPage
